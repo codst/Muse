@@ -1,0 +1,31 @@
+Act as a Principal Frontend Engineer and Audio Systems Specialist. Rebuild, optimize, and modernize the provided self-contained HTML5 single-file audio player ("Muse"). The goal is to maximize performance, build a high-fidelity audio environment, implement stunning automated generative art for missing thumbnails, and ensure a fluid, native app-like user experience on iPad and mobile touch devices.
+
+Keep the entire application within a SINGLE, standalone HTML file (HTML, CSS, and JS combined) with NO external library dependencies (no Google Fonts, no external JS scripts, no external icons). Use pure CSS, Web APIs, and native SVGs.
+
+Please implement the following architectural enhancements:
+
+1. HIGH-FIDELITY AUDIO UTILITIES & ENGINE ENGINE:
+- Instantiate a native Web Audio API Context (`AudioContext`) to wrap the HTML5 `<audio>` element using `createMediaElementSource`.
+- Build an automatic multi-band dynamic range compressor or limiter to normalize audio file volumes smoothly, preventing audio clipping or distortion across varying file encodings.
+- Ensure audio streaming handles large file imports (FLAC, high-bitrate MP3, WAV, WebM) without audio dropouts or stalling the browser main-thread.
+- Clean up object URLs (`URL.revokeObjectURL`) systematically during track switches or item deletions to completely eliminate memory leaks.
+
+2. GENERATIVE, DYNAMIC AUTOMATED THUMBNAILS:
+- Replace the primitive solid-color letter thumbnails with a beautiful, automated generative artwork engine using an offscreen HTML5 `<canvas>`.
+- When a song lacks embedded ID3 artwork, use its title and artist string as an initialization seed to generate unique, rich graphical compositions.
+- Use advanced canvas styling techniques: multi-stop soft radial/linear gradients, blended organic geometric overlapping shapes (e.g., soft blurred metaballs, flowing waveforms, or algorithmic abstract art), and subtle glassmorphic overlay highlights.
+- Export this procedurally generated canvas piece cleanly as a highly-compressed WebP DataURL string to be assigned as the track's default cover art and lock screen artwork.
+
+3. MODERNIZED RE-SKIN & TOUCH INTERACTION:
+- Retain the elegant premium dark palette (deep blacks, warm gold/bronze accent `#c8a06a`, amber/brown undertones) but elevate it with native mobile micro-interactions.
+- Add seamless, hardware-accelerated fluid touch tracking for scrubbing and swipe gesture handling (switching tracks via main player swipes) that operates smoothly without input delay.
+- Maintain the black-translucent status bar and safe-area padding layouts (`env(safe-area-inset-top/bottom)`) for full-screen web app capability on iOS/iPadOS wrappers.
+- Fix all layout popover positioning logic so menus never overflow past the edges of mobile viewports.
+
+4. SYSTEM HEALTH & BUG ELIMINATION:
+- Ensure the main transport controls (Play/Pause/Skip) automatically update their SVGs instantly under all conditions (on ended events, manual touch triggers, and lock-screen MediaSession actions).
+- Stabilize the search and sort filters to function dynamically without breaking track index alignment maps or rendering duplicated DOM grid cards.
+- Organize the JavaScript runtime cleanly using an explicit State Management object architecture.
+
+Here is the source code to refactor and optimize:
+[PASTE THE COMPLETED CODE HERE]

@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Muse"
+version = "1.0.0"
+id = "artifacts/muse"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22525
+
+[services.development]
+run = "pnpm --filter @workspace/muse run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/muse", "run", "build" ]
+publicDir = "artifacts/muse/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22525"
+BASE_PATH = "/"
