@@ -3,6 +3,13 @@ import { Track, PlayMode, SortMode } from './types';
 import { parseID3 } from './utils/id3Parser';
 import { generateThumb } from './utils/thumbGenerator';
 
+export interface PendingTrack {
+  file: File;
+  title: string;
+  artist: string;
+  artwork: string | undefined;
+}
+
 interface MuseState {
   tracks: Track[];
   displayOrder: number[];
@@ -15,6 +22,7 @@ interface MuseState {
   sort: SortMode;
   importing: boolean;
   importProgress: string;
+  pendingImport: PendingTrack[] | null;
   view: 'lib' | 'player';
   currentBlobUrl: string | null;
 
@@ -26,7 +34,9 @@ interface MuseState {
   setSearch: (s: string) => void;
   setSort: (s: SortMode) => void;
   setCurrentBlobUrl: (url: string | null) => void;
-  importFiles: (files: FileList | File[]) => Promise<void>;
+  queueImport: (files: FileList | File[]) => Promise<void>;
+  confirmImport: (metadata: { title: string; artist: string }[]) => Promise<void>;
+  cancelImport: () => void;
   removeTrack: (id: string) => void;
   rebuildOrder: () => void;
 }
@@ -43,6 +53,7 @@ export const useMuseStore = create<MuseState>((set, get) => ({
   sort: 'added',
   importing: false,
   importProgress: '',
+  pendingImport: null,
   view: 'lib',
   currentBlobUrl: null,
 
@@ -62,7 +73,7 @@ export const useMuseStore = create<MuseState>((set, get) => ({
   },
   setCurrentBlobUrl: (url) => set({ currentBlobUrl: url }),
 
-  importFiles: async (files) => {
+  queueImport: async (files) => {
     const list = Array.from(files).filter(
       (f) =>
         f.type.startsWith('audio/') ||
@@ -70,39 +81,51 @@ export const useMuseStore = create<MuseState>((set, get) => ({
         /\.(mp3|m4a|flac|wav|mp4|mov|webm|ogg|aac|opus)$/i.test(f.name)
     );
     if (!list.length) return;
-    set({ importing: true, importProgress: `Parsing 0/${list.length}` });
-    const batchSize = 6;
+    set({ importing: true, importProgress: `Reading ${list.length} file${list.length > 1 ? 's' : ''}…` });
+    const pending = await Promise.all(
+      list.map(async (file) => {
+        const meta = await parseID3(file);
+        return {
+          file,
+          title: meta.title || file.name.replace(/\.[^/.]+$/, ''),
+          artist: meta.artist || '',
+          artwork: meta.artwork ?? undefined,
+        };
+      })
+    );
+    set({ importing: false, importProgress: '', pendingImport: pending });
+  },
+
+  confirmImport: async (metadata) => {
+    const { pendingImport } = get();
+    if (!pendingImport) return;
+    set({ importing: true, importProgress: 'Importing…', pendingImport: null });
     const newTracks: Track[] = [];
-    for (let i = 0; i < list.length; i += batchSize) {
-      const batch = list.slice(i, i + batchSize);
-      await Promise.all(
-        batch.map(async (file) => {
-          const meta = await parseID3(file);
-          const title = meta.title || file.name.replace(/\.[^/.]+$/, '');
-          const thumb = await generateThumb(file.name + file.size, title);
-          newTracks.push({
-            id: crypto.randomUUID(),
-            file,
-            title,
-            artist: meta.artist || 'Unknown Artist',
-            album: meta.album || (file.type.startsWith('video/') ? 'Video' : 'Unknown Album'),
-            artwork: meta.artwork,
-            thumbUrl: thumb,
-            added: Date.now() + i,
-          });
-          set({ importProgress: `Parsing ${newTracks.length}/${list.length}` });
-        })
-      );
+    for (let i = 0; i < pendingImport.length; i++) {
+      const { file, artwork } = pendingImport[i];
+      const title = (metadata[i]?.title || '').trim() || file.name.replace(/\.[^/.]+$/, '');
+      const artist = (metadata[i]?.artist || '').trim() || 'Unknown Artist';
+      const thumb = await generateThumb(file.name + file.size, title);
+      newTracks.push({
+        id: crypto.randomUUID(),
+        file,
+        title,
+        artist,
+        album: file.type.startsWith('video/') ? 'Video' : 'Unknown Album',
+        artwork: artwork ?? null,
+        thumbUrl: thumb,
+        added: Date.now() + i,
+      });
+      set({ importProgress: `Importing ${i + 1}/${pendingImport.length}…` });
     }
     set((s) => ({ tracks: [...s.tracks, ...newTracks], importing: false, importProgress: '' }));
     get().rebuildOrder();
   },
 
+  cancelImport: () => set({ pendingImport: null }),
+
   removeTrack: (id) => {
-    set((s) => {
-      const tracks = s.tracks.filter((t) => t.id !== id);
-      return { tracks };
-    });
+    set((s) => ({ tracks: s.tracks.filter((t) => t.id !== id) }));
     get().rebuildOrder();
   },
 

@@ -3,6 +3,7 @@ import { useMuseStore } from './store';
 import { LibraryView } from './components/LibraryView';
 import { PlayerView } from './components/PlayerView';
 import { MiniPlayer } from './components/MiniPlayer';
+import { ImportModal } from './components/ImportModal';
 import { useAudioEngine } from './hooks/useAudioEngine';
 
 export default function App() {
@@ -34,8 +35,8 @@ export default function App() {
     e.preventDefault();
     dragCount.current = 0;
     if (dropRef.current) dropRef.current.style.display = 'none';
-    const { importFiles } = useMuseStore.getState();
-    if (e.dataTransfer.files.length) importFiles(e.dataTransfer.files);
+    const { queueImport } = useMuseStore.getState();
+    if (e.dataTransfer.files.length) queueImport(e.dataTransfer.files);
   }, []);
 
   const currentTrackIdx = idx >= 0 && idx < queue.length ? queue[idx] : -1;
@@ -82,14 +83,16 @@ export default function App() {
         style={{ display: 'none' }}
       >
         <div style={{ textAlign: 'center' }}>
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" style={{ margin: '0 auto 12px' }}>
+          <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" style={{ margin: '0 auto 10px' }}>
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
-          <div style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 16 }}>Drop Audio Files</div>
+          <div style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 15 }}>Drop Audio Files</div>
         </div>
       </div>
+
+      <ImportModal />
     </div>
   );
 }

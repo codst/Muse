@@ -29,32 +29,69 @@ function TrackCard({
   onPlay: () => void;
   onRemove: (id: string) => void;
 }) {
-  const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const didLongPress = useRef(false);
+  const [pressing, setPressing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  const handlePointerDown = useCallback(() => {
+  const startPress = useCallback(() => {
     didLongPress.current = false;
-    longPressRef.current = setTimeout(() => {
+    setPressing(true);
+    longPressTimer.current = setTimeout(() => {
       didLongPress.current = true;
-      onRemove(track.id);
-    }, 650);
-  }, [track.id, onRemove]);
+      setPressing(false);
+      setDeleting(true);
+    }, 600);
+  }, []);
 
-  const handlePointerUp = useCallback(() => {
-    if (longPressRef.current) clearTimeout(longPressRef.current);
+  const endPress = useCallback(() => {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    setPressing(false);
   }, []);
 
   const handleClick = useCallback(() => {
     if (!didLongPress.current) onPlay();
   }, [onPlay]);
 
+  const confirmDelete = useCallback(() => {
+    onRemove(track.id);
+  }, [onRemove, track.id]);
+
+  const cancelDelete = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeleting(false);
+    didLongPress.current = false;
+  }, []);
+
+  if (deleting) {
+    return (
+      <div className="card card-deleting">
+        <div className="card-art">
+          <img src={track.artwork || track.thumbUrl} alt={track.title} />
+        </div>
+        <div className="card-body">
+          <div className="card-title">{track.title}</div>
+          <div className="card-artist">{track.artist}</div>
+        </div>
+        <div className="card-delete-confirm">
+          <div className="card-delete-msg">Remove track?</div>
+          <div className="card-delete-btns">
+            <button className="card-del-btn cancel" onClick={cancelDelete}>Keep</button>
+            <button className="card-del-btn confirm" onClick={confirmDelete}>Remove</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`card${isNowPlaying ? ' now-playing' : ''}`}
+      className={`card${isNowPlaying ? ' now-playing' : ''}${pressing ? ' pressing' : ''}`}
       onClick={handleClick}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerUp}
+      onPointerDown={startPress}
+      onPointerUp={endPress}
+      onPointerLeave={endPress}
+      onPointerCancel={endPress}
     >
       <div className="card-art">
         <img
@@ -69,7 +106,9 @@ function TrackCard({
         <div className="card-artist">{track.artist}</div>
       </div>
       <div className="card-foot">
-        {isNowPlaying && isPlaying ? <EqBars /> : null}
+        {isNowPlaying && isPlaying ? <EqBars /> : (
+          <div className="card-hint">hold to remove</div>
+        )}
       </div>
     </div>
   );
@@ -85,7 +124,7 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
   const {
     tracks, displayOrder, queue, idx,
     search, sort, setSort, setSearch,
-    importFiles, removeTrack,
+    queueImport, removeTrack,
     importing, importProgress,
   } = useMuseStore();
 
@@ -95,15 +134,14 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const handleImportFiles = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.length) importFiles(e.target.files);
+    if (e.target.files?.length) queueImport(e.target.files);
     e.target.value = '';
-  }, [importFiles]);
+  }, [queueImport]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    const dt = e.dataTransfer;
-    if (dt.files.length) importFiles(dt.files);
-  }, [importFiles]);
+    if (e.dataTransfer.files.length) queueImport(e.dataTransfer.files);
+  }, [queueImport]);
 
   const toggleSearch = useCallback(() => {
     const next = !searchOpen;
@@ -120,6 +158,8 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
     const q = search.toLowerCase();
     return t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q);
   });
+
+  void currentTrackIdx;
 
   return (
     <div
@@ -139,8 +179,7 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
             aria-label="Search"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
           </button>
 
@@ -149,7 +188,6 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
               className={`icon-btn${sortOpen ? ' active' : ''}`}
               onClick={(e) => { e.stopPropagation(); setSortOpen(!sortOpen); }}
               aria-label={`Sort: ${SORT_LABELS[sort]}`}
-              title={SORT_LABELS[sort]}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M11 5L6 9l5 4M6 9h12M13 19l5-4-5-4M18 15H6" />
@@ -177,8 +215,7 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
 
           <button className="icon-btn" onClick={() => fileInputRef.current?.click()} aria-label="Import">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </button>
         </div>
@@ -187,26 +224,22 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
       <div className={`search-wrap${searchOpen ? ' open' : ''}`}>
         <input
           ref={searchInputRef}
-          id="search-input"
           type="text"
           className="search-input"
-          placeholder="Search title or artist..."
+          placeholder="Search title or artist…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
 
       <div className="lib-scroll">
-        <div className="lib-meta">
-          {filtered.length} TRACK{filtered.length !== 1 ? 'S' : ''}
-        </div>
+        <div className="lib-meta">{filtered.length} TRACK{filtered.length !== 1 ? 'S' : ''}</div>
         {tracks.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon">
-              <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
                 <path d="M9 18V5l12-2v13" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
+                <circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
               </svg>
             </div>
             <div className="empty-title">No tracks yet</div>
@@ -239,7 +272,7 @@ export function LibraryView({ onPlayTrack, playing, currentTrackIdx }: Props) {
         type="file"
         multiple
         hidden
-        accept="audio/*,video/*"
+        accept=".mp3,.mp4,.m4a,.wav,.flac,.ogg,.aac,.opus,.webm,.mov,audio/*,video/*"
         onChange={handleImportFiles}
       />
     </div>

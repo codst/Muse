@@ -120,6 +120,7 @@ export function PlayerView({ getAudio, onBack, togglePlay, nextTrack, prevTrack,
       const t = setTimeout(() => { setArtKey(k => k + 1); setArtVisible(true); }, 180);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [track?.id]);
 
   const cycleMode = useCallback(() => {
