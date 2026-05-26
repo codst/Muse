@@ -1,60 +1,66 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useMuseStore } from '../store';
 
+// Singleton audio element — created once for the lifetime of the page
+let _audio: HTMLAudioElement | null = null;
+function getSharedAudio(): HTMLAudioElement {
+  if (!_audio) {
+    _audio = new Audio();
+    _audio.preload = 'auto';
+    _audio.crossOrigin = 'anonymous';
+  }
+  return _audio;
+}
+
 export function useAudioEngine() {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const compressorRef = useRef<DynamicsCompressorNode | null>(null);
-  const gainRef = useRef<GainNode | null>(null);
 
-  const {
-    tracks, queue, idx, mode,
-    setPlaying, setIdx, setCurrentBlobUrl, currentBlobUrl,
-  } = useMuseStore();
-
-  const initAudioCtx = useCallback(() => {
-    if (!audioRef.current || audioCtxRef.current) return;
-    const ctx = new AudioContext();
-    audioCtxRef.current = ctx;
-    const source = ctx.createMediaElementSource(audioRef.current);
-    sourceRef.current = source;
-
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-18, ctx.currentTime);
-    compressor.knee.setValueAtTime(10, ctx.currentTime);
-    compressor.ratio.setValueAtTime(4, ctx.currentTime);
-    compressor.attack.setValueAtTime(0.003, ctx.currentTime);
-    compressor.release.setValueAtTime(0.25, ctx.currentTime);
-    compressorRef.current = compressor;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(1.0, ctx.currentTime);
-    gainRef.current = gain;
-
-    source.connect(compressor);
-    compressor.connect(gain);
-    gain.connect(ctx.destination);
-  }, []);
+  // Eagerly ensure audio element exists
+  const audioRef = useRef<HTMLAudioElement>(getSharedAudio());
 
   const getAudio = useCallback((): HTMLAudioElement => {
-    if (!audioRef.current) {
-      const el = new Audio();
-      el.preload = 'auto';
-      audioRef.current = el;
+    return getSharedAudio();
+  }, []);
+
+  const initAudioCtx = useCallback(async () => {
+    if (audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        await audioCtxRef.current.resume();
+      }
+      return;
     }
-    return audioRef.current;
+    const audio = getSharedAudio();
+    const ctx = new AudioContext();
+    audioCtxRef.current = ctx;
+
+    try {
+      const source = ctx.createMediaElementSource(audio);
+      sourceRef.current = source;
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-18, ctx.currentTime);
+      compressor.knee.setValueAtTime(10, ctx.currentTime);
+      compressor.ratio.setValueAtTime(4, ctx.currentTime);
+      compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+      compressor.release.setValueAtTime(0.25, ctx.currentTime);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(1.0, ctx.currentTime);
+      source.connect(compressor);
+      compressor.connect(gain);
+      gain.connect(ctx.destination);
+    } catch (_) {
+      // If createMediaElementSource fails (already connected), just resume
+    }
   }, []);
 
   const loadAndPlay = useCallback(async (qIdx: number, autoplay = true) => {
+    const { queue, tracks, currentBlobUrl, setCurrentBlobUrl, setIdx } = useMuseStore.getState();
     if (qIdx < 0 || qIdx >= queue.length) return;
-    const audio = getAudio();
-    initAudioCtx();
-    if (audioCtxRef.current?.state === 'suspended') {
-      await audioCtxRef.current.resume();
-    }
 
-    if (currentBlobUrl && currentBlobUrl.startsWith('blob:')) {
+    const audio = getSharedAudio();
+    await initAudioCtx();
+
+    if (currentBlobUrl?.startsWith('blob:')) {
       URL.revokeObjectURL(currentBlobUrl);
     }
 
@@ -65,7 +71,10 @@ export function useAudioEngine() {
     const blobUrl = URL.createObjectURL(track.file);
     setCurrentBlobUrl(blobUrl);
     setIdx(qIdx);
+
+    audio.pause();
     audio.src = blobUrl;
+    audio.load();
 
     if (autoplay) {
       try {
@@ -85,7 +94,7 @@ export function useAudioEngine() {
       navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
       navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack());
     }
-  }, [queue, tracks, currentBlobUrl, setCurrentBlobUrl, setIdx, initAudioCtx, getAudio]);
+  }, [initAudioCtx]);
 
   const nextTrack = useCallback(() => {
     const { idx: curIdx, queue: q, mode: m } = useMuseStore.getState();
@@ -98,7 +107,7 @@ export function useAudioEngine() {
   }, [loadAndPlay]);
 
   const prevTrack = useCallback(() => {
-    const audio = getAudio();
+    const audio = getSharedAudio();
     if (audio.currentTime > 3) { audio.currentTime = 0; return; }
     const { idx: curIdx, queue: q, mode: m } = useMuseStore.getState();
     let p = curIdx - 1;
@@ -107,20 +116,27 @@ export function useAudioEngine() {
       else return;
     }
     loadAndPlay(p);
-  }, [loadAndPlay, getAudio]);
+  }, [loadAndPlay]);
 
   const togglePlay = useCallback(() => {
-    const audio = getAudio();
+    const audio = getSharedAudio();
     const { idx: curIdx, queue: q } = useMuseStore.getState();
     if (curIdx === -1 && q.length > 0) { loadAndPlay(0); return; }
     if (audio.paused) audio.play().catch(() => {});
     else audio.pause();
-  }, [loadAndPlay, getAudio]);
+  }, [loadAndPlay]);
+
+  const setMuted = useCallback((m: boolean) => {
+    const audio = getSharedAudio();
+    audio.muted = m;
+    useMuseStore.getState().setMuted(m);
+  }, []);
 
   useEffect(() => {
-    const audio = getAudio();
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const audio = getSharedAudio();
+    const { setPlaying } = useMuseStore.getState();
+    const onPlay = () => useMuseStore.getState().setPlaying(true);
+    const onPause = () => useMuseStore.getState().setPlaying(false);
     const onEnded = () => {
       const { mode: m } = useMuseStore.getState();
       if (m === 'one') { audio.currentTime = 0; audio.play().catch(() => {}); }
@@ -129,18 +145,13 @@ export function useAudioEngine() {
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
+    void setPlaying;
     return () => {
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
     };
-  }, [nextTrack, setPlaying, getAudio]);
+  }, [nextTrack]);
 
-  useEffect(() => {
-    const audio = getAudio();
-    const { muted } = useMuseStore.getState();
-    audio.muted = muted;
-  });
-
-  return { audioRef, getAudio, loadAndPlay, togglePlay, nextTrack, prevTrack };
+  return { audioRef, getAudio, loadAndPlay, togglePlay, nextTrack, prevTrack, setMuted };
 }

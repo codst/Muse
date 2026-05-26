@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useMuseStore } from './store';
 import { LibraryView } from './components/LibraryView';
 import { PlayerView } from './components/PlayerView';
@@ -7,7 +7,7 @@ import { useAudioEngine } from './hooks/useAudioEngine';
 
 export default function App() {
   const { view, setView, idx, queue, tracks, playing } = useMuseStore();
-  const { audioRef, getAudio, loadAndPlay, togglePlay, nextTrack, prevTrack } = useAudioEngine();
+  const { getAudio, loadAndPlay, togglePlay, nextTrack, prevTrack, setMuted } = useAudioEngine();
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCount = useRef(0);
 
@@ -15,11 +15,6 @@ export default function App() {
     loadAndPlay(qIdx);
     setView('player');
   }, [loadAndPlay, setView]);
-
-  useEffect(() => {
-    const audio = getAudio();
-    audio.muted = useMuseStore.getState().muted;
-  });
 
   const handleDragEnter = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -71,12 +66,13 @@ export default function App() {
 
       <div className={`view view-player-wrap${view === 'player' ? ' active' : ' enter-right'}`}>
         <PlayerView
-          audioRef={audioRef}
+          getAudio={getAudio}
           onBack={() => setView('lib')}
           togglePlay={togglePlay}
           nextTrack={nextTrack}
           prevTrack={prevTrack}
           loadAndPlay={loadAndPlay}
+          setMuted={setMuted}
         />
       </div>
 

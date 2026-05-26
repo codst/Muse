@@ -4,12 +4,12 @@ import { PlayMode } from '../types';
 import { Scrubber } from './Scrubber';
 
 const PLAY_ICON = (
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
     <path d="M8 5v14l11-7z" />
   </svg>
 );
 const PAUS_ICON = (
-  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
     <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
   </svg>
 );
@@ -36,14 +36,12 @@ const VOL_ICON = (
     <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
   </svg>
 );
-
 const SHUFFLE_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M16 3h5v5" /><path d="M4 20L21 3" />
     <path d="M21 16v5h-5" /><path d="M15 15l6 6" /><path d="M4 4l5 5" />
   </svg>
 );
-
 const REPEAT_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M17 1l4 4-4 4" />
@@ -52,7 +50,6 @@ const REPEAT_ICON = (
     <path d="M21 13v2a4 4 0 0 1-4 4H3" />
   </svg>
 );
-
 const REPEAT_ONE_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M17 1l4 4-4 4" />
@@ -72,12 +69,13 @@ function getModeIcon(mode: PlayMode) {
 }
 
 interface Props {
-  audioRef: React.MutableRefObject<HTMLAudioElement | null>;
+  getAudio: () => HTMLAudioElement;
   onBack: () => void;
   togglePlay: () => void;
   nextTrack: () => void;
   prevTrack: () => void;
   loadAndPlay: (qIdx: number) => void;
+  setMuted: (m: boolean) => void;
 }
 
 function UpNext({ onPlay }: { onPlay: (qIdx: number) => void }) {
@@ -103,17 +101,26 @@ function UpNext({ onPlay }: { onPlay: (qIdx: number) => void }) {
   );
 }
 
-export function PlayerView({ audioRef, onBack, togglePlay, nextTrack, prevTrack, loadAndPlay }: Props) {
-  const { tracks, queue, idx, playing, mode, muted, setMode, setMuted } = useMuseStore();
-  const [artPumped, setArtPumped] = useState(false);
+export function PlayerView({ getAudio, onBack, togglePlay, nextTrack, prevTrack, loadAndPlay, setMuted }: Props) {
+  const { tracks, queue, idx, playing, mode, muted, setMode } = useMuseStore();
+  const [artKey, setArtKey] = useState(0);
+  const [artVisible, setArtVisible] = useState(true);
   const swipeStartX = useRef<number | null>(null);
   const swipeStartY = useRef<number | null>(null);
+  const prevTrackId = useRef<string | null>(null);
 
   const track = idx >= 0 && idx < queue.length ? tracks[queue[idx]] : null;
 
+  // Animate art crossfade when track changes
   useEffect(() => {
-    setArtPumped(playing);
-  }, [playing]);
+    const id = track?.id ?? null;
+    if (id !== prevTrackId.current) {
+      prevTrackId.current = id;
+      setArtVisible(false);
+      const t = setTimeout(() => { setArtKey(k => k + 1); setArtVisible(true); }, 180);
+      return () => clearTimeout(t);
+    }
+  }, [track?.id]);
 
   const cycleMode = useCallback(() => {
     const next = MODE_CYCLE[(MODE_CYCLE.indexOf(mode) + 1) % MODE_CYCLE.length];
@@ -153,33 +160,36 @@ export function PlayerView({ audioRef, onBack, togglePlay, nextTrack, prevTrack,
       </div>
 
       <div className="art-zone">
-        <div className={`art-wrap${artPumped ? ' pumped' : ''}`}>
-          {track ? (
-            <img
-              key={track.id}
-              src={track.artwork || track.thumbUrl}
-              alt={track.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-          ) : (
-            <div className="art-placeholder">
-              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--text2)" strokeWidth="1">
-                <path d="M9 18V5l12-2v13" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="16" r="3" />
-              </svg>
-            </div>
-          )}
+        <div className={`art-wrap${playing ? ' pumped' : ''}`}>
+          <div className={`art-inner${artVisible ? ' art-visible' : ' art-hidden'}`} key={artKey}>
+            {track ? (
+              <img
+                src={track.artwork || track.thumbUrl}
+                alt={track.title}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              <div className="art-placeholder">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--text2)" strokeWidth="1">
+                  <path d="M9 18V5l12-2v13" />
+                  <circle cx="6" cy="18" r="3" />
+                  <circle cx="18" cy="16" r="3" />
+                </svg>
+              </div>
+            )}
+          </div>
+          {/* Vinyl spin ring when playing */}
+          {playing && <div className="vinyl-ring" />}
         </div>
       </div>
 
       <div className="player-main">
         <div className="player-meta">
-          <div className="p-title">{track?.title ?? '—'}</div>
-          <div className="p-artist">{track?.artist ?? '—'}</div>
+          <div className="p-title" key={`title-${artKey}`}>{track?.title ?? '—'}</div>
+          <div className="p-artist" key={`artist-${artKey}`}>{track?.artist ?? '—'}</div>
         </div>
 
-        <Scrubber audioRef={audioRef} />
+        <Scrubber getAudio={getAudio} />
 
         <div className="transport">
           <button
@@ -193,7 +203,7 @@ export function PlayerView({ audioRef, onBack, togglePlay, nextTrack, prevTrack,
           <button className="ctrl" onClick={prevTrack} aria-label="Previous">
             {PREV_ICON}
           </button>
-          <button className="ctrl primary" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'}>
+          <button className={`ctrl primary${playing ? ' playing' : ''}`} onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'}>
             {playing ? PAUS_ICON : PLAY_ICON}
           </button>
           <button className="ctrl" onClick={nextTrack} aria-label="Next">
@@ -201,11 +211,7 @@ export function PlayerView({ audioRef, onBack, togglePlay, nextTrack, prevTrack,
           </button>
           <button
             className={`ctrl secondary${muted ? ' active' : ''}`}
-            onClick={() => {
-              const audio = audioRef.current;
-              if (audio) audio.muted = !muted;
-              setMuted(!muted);
-            }}
+            onClick={() => setMuted(!muted)}
             aria-label={muted ? 'Unmute' : 'Mute'}
           >
             {muted ? MUTE_ICON : VOL_ICON}
