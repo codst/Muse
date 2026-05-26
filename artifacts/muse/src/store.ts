@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { Track, PlayMode, SortMode } from './types';
 import { parseID3 } from './utils/id3Parser';
 import { generateThumb } from './utils/thumbGenerator';
+import { dbSaveTrack, dbLoadAllTracks, dbDeleteTrack } from './utils/db';
 
 export interface PendingTrack {
   file: File;
@@ -23,6 +24,7 @@ interface MuseState {
   importing: boolean;
   importProgress: string;
   pendingImport: PendingTrack[] | null;
+  loading: boolean;
   view: 'lib' | 'player';
   currentBlobUrl: string | null;
 
@@ -34,6 +36,7 @@ interface MuseState {
   setSearch: (s: string) => void;
   setSort: (s: SortMode) => void;
   setCurrentBlobUrl: (url: string | null) => void;
+  loadPersistedTracks: () => Promise<void>;
   queueImport: (files: FileList | File[]) => Promise<void>;
   confirmImport: (metadata: { title: string; artist: string }[]) => Promise<void>;
   cancelImport: () => void;
@@ -54,6 +57,7 @@ export const useMuseStore = create<MuseState>((set, get) => ({
   importing: false,
   importProgress: '',
   pendingImport: null,
+  loading: true,
   view: 'lib',
   currentBlobUrl: null,
 
@@ -72,6 +76,30 @@ export const useMuseStore = create<MuseState>((set, get) => ({
     get().rebuildOrder();
   },
   setCurrentBlobUrl: (url) => set({ currentBlobUrl: url }),
+
+  loadPersistedTracks: async () => {
+    try {
+      const stored = await dbLoadAllTracks();
+      if (!stored.length) { set({ loading: false }); return; }
+      // Sort by added time so order is consistent
+      stored.sort((a, b) => a.added - b.added);
+      const tracks: Track[] = stored.map((s) => ({
+        id: s.id,
+        file: new File([s.fileData], s.fileName, { type: s.fileType }),
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        artwork: s.artwork,
+        thumbUrl: s.thumbUrl,
+        added: s.added,
+      }));
+      set({ tracks, loading: false });
+      get().rebuildOrder();
+    } catch (err) {
+      console.warn('Failed to load persisted tracks:', err);
+      set({ loading: false });
+    }
+  },
 
   queueImport: async (files) => {
     const list = Array.from(files).filter(
@@ -106,7 +134,7 @@ export const useMuseStore = create<MuseState>((set, get) => ({
       const title = (metadata[i]?.title || '').trim() || file.name.replace(/\.[^/.]+$/, '');
       const artist = (metadata[i]?.artist || '').trim() || 'Unknown Artist';
       const thumb = await generateThumb(file.name + file.size, title);
-      newTracks.push({
+      const track: Track = {
         id: crypto.randomUUID(),
         file,
         title,
@@ -115,8 +143,24 @@ export const useMuseStore = create<MuseState>((set, get) => ({
         artwork: artwork ?? null,
         thumbUrl: thumb,
         added: Date.now() + i,
-      });
-      set({ importProgress: `Importing ${i + 1}/${pendingImport.length}…` });
+      };
+      newTracks.push(track);
+      set({ importProgress: `Saving ${i + 1}/${pendingImport.length}…` });
+
+      // Persist to IndexedDB in the background (don't block UI)
+      const fileData = await file.arrayBuffer();
+      dbSaveTrack({
+        id: track.id,
+        fileName: file.name,
+        fileType: file.type || 'audio/mpeg',
+        fileData,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        artwork: track.artwork,
+        thumbUrl: track.thumbUrl,
+        added: track.added,
+      }).catch((err) => console.warn('Failed to persist track:', err));
     }
     set((s) => ({ tracks: [...s.tracks, ...newTracks], importing: false, importProgress: '' }));
     get().rebuildOrder();
@@ -126,6 +170,7 @@ export const useMuseStore = create<MuseState>((set, get) => ({
 
   removeTrack: (id) => {
     set((s) => ({ tracks: s.tracks.filter((t) => t.id !== id) }));
+    dbDeleteTrack(id).catch((err) => console.warn('Failed to delete track from DB:', err));
     get().rebuildOrder();
   },
 
